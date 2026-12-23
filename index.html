@@ -35,8 +35,32 @@
   button:focus-visible, input:focus-visible { outline: 3px solid var(--heu); outline-offset: 2px; }
   .breit { width: 100%; }
 
-  #start { padding: 56px 0 0; }
-  #start p { margin-bottom: 24px; }
+  #verbindung { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 4px 0 16px; font-size: 15px; color: var(--leise); }
+  #verbindung::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--leise); }
+  #verbindung.da { color: var(--text); }
+  #verbindung.da::before { background: var(--gut); border-color: var(--gut); }
+  #verbindung.sucht::before { border-color: var(--heu); }
+
+  [role=tablist] { display: flex; border-bottom: 1px solid var(--linie); }
+  [role=tab] { flex: 1; min-width: 0; padding: 0 4px; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--leise); }
+  [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--heu); }
+  [role=tab] .punkt { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
+
+  #entwurf { margin-top: 12px; font-size: 15px; color: var(--heu); }
+  .warn { color: var(--warn); }
+
+  .kopf { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+  .kopf label { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  #log h2 { margin: 24px 0 4px; }
+  .eintrag { display: grid; grid-template-columns: 76px 1fr; gap: 0 12px; padding: 10px 0; border-bottom: 1px solid var(--linie); }
+  .eintrag time { font-variant-numeric: tabular-nums; color: var(--leise); }
+  .eintrag small { grid-column: 2; font-size: 13px; color: var(--leise); }
+
+  dl { margin: 0; }
+  dl div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--linie); }
+  dt { color: var(--leise); }
+  dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .hinweis { margin-top: 8px; font-size: 14px; color: var(--leise); }
 
   #gross { font-size: 64px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
   .naechste { margin-top: 24px; }
@@ -67,7 +91,7 @@
 
   #meldung { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; font-size: 15px; color: var(--gut); background: var(--grund); }
   #meldung:empty { display: none; }
-  #meldung.fehler { color: var(--warn); }
+  #meldung.warn { color: var(--warn); }
   @media (prefers-reduced-motion: reduce) { .schalter::after { transition: none; } }
 </style>
 </head>
@@ -75,15 +99,17 @@
 <main>
   <header>
     <h1>Heu-Timer</h1>
-    <button id="trennen" hidden>Trennen</button>
+    <button id="verbinden" class="haupt">Verbinden</button>
   </header>
+  <p id="verbindung">Nicht verbunden</p>
 
-  <section id="start">
-    <p id="startText">Gehe zum Gerät und verbinde dich. Die Uhr wird dabei automatisch gestellt.</p>
-    <button id="verbinden" class="haupt breit">Verbinden</button>
-  </section>
+  <div role="tablist" aria-label="Bereiche">
+    <button role="tab" id="tab-bedienung" aria-controls="bedienung" aria-selected="true">Bedienung</button>
+    <button role="tab" id="tab-log" aria-controls="log" aria-selected="false" tabindex="-1">Log<span class="punkt" id="punkt" hidden></span></button>
+    <button role="tab" id="tab-zustand" aria-controls="zustand" aria-selected="false" tabindex="-1">Zustand</button>
+  </div>
 
-  <section id="geraet" hidden>
+  <section id="bedienung" role="tabpanel" aria-labelledby="tab-bedienung">
     <div class="naechste">
       <p class="leise">Nächste Fütterung</p>
       <p id="gross">–</p>
@@ -96,8 +122,9 @@
     <div id="liste"></div>
     <div class="reihe">
       <button id="neu">Zeit hinzufügen</button>
-      <button id="speichern" class="haupt" disabled>Speichern</button>
+      <button id="speichern" class="haupt">Übertragen</button>
     </div>
+    <p id="entwurf" hidden></p>
 
     <h2>Klinke</h2>
     <p id="klinke"></p>
@@ -108,6 +135,19 @@
     </div>
   </section>
 
+  <section id="log" role="tabpanel" aria-labelledby="tab-log" hidden>
+    <div class="kopf">
+      <p id="logStand" class="leise"></p>
+      <label>Nur Fehler <input type="checkbox" class="schalter" role="switch" id="nurFehler"></label>
+    </div>
+    <div id="logListe"></div>
+  </section>
+
+  <section id="zustand" role="tabpanel" aria-labelledby="tab-zustand" hidden>
+    <p id="zustandStand" class="leise" style="margin-top:16px"></p>
+    <div id="zustandListe"></div>
+  </section>
+
   <p id="meldung" role="status"></p>
 </main>
 
@@ -116,24 +156,42 @@
 const uuid = n => `7a1c000${n}-5b0e-4c57-9d3a-2f6e8b1d4c10`;
 const MAX = 6;
 const ZONE = "Europe/Zurich";   // das Gerät rechnet fest mit Schweizer Zeit
+const LOG_ANZAHL = 60;
 const $ = id => document.getElementById(id);
+const warte = ms => new Promise(r => setTimeout(r, ms));
+const jetzt = () => Math.floor(Date.now() / 1000);
 
-let geraet = null, ch = {}, zeiten = [], geaendert = false, status = null;
-
-// Bluetooth erlaubt nur einen Vorgang gleichzeitig, darum alles in eine Reihe
-let reihe = Promise.resolve();
-const nacheinander = f => (reihe = reihe.catch(() => {}).then(f));
-
-function melde(text, fehler) {
-  $("meldung").textContent = text;
-  $("meldung").className = fehler ? "fehler" : "";
+// ---------- Speicher im Handy ----------
+function lade(name, ersatz) {
+  try { return JSON.parse(localStorage.getItem("heu-" + name)) ?? ersatz; } catch { return ersatz; }
 }
-const uhrzeit = s => new Date(s * 1000).toLocaleTimeString("de-CH",
-  { hour: "2-digit", minute: "2-digit", timeZone: ZONE });
+function merke(name, wert) {
+  try { localStorage.setItem("heu-" + name, JSON.stringify(wert)); } catch { /* dann eben nicht */ }
+}
+
+let zeiten = lade("zeiten", []);         // was auf dem Bildschirm steht
+let geaendert = lade("geaendert", false); // noch nicht auf dem Gerät
+let status = lade("status", null);       // letzter bekannter Stand
+let logGeraet = lade("logGeraet", []);
+let logHandy = lade("logHandy", []);
+let gesehen = lade("gesehen", 0);        // Fehler bis zu dieser Zeit angeschaut
+let messwerte = null;
+
+let geraet = null, ch = {};
+let gewollt = false;       // Verbindung soll bestehen
+let bereit = false;        // verbunden und abgeglichen
+let laeuft = false;        // Verbindungsschleife aktiv
+let uebertragen = false;   // Zeiten sollen aufs Gerät
+let verbundenSeit = 0;
+
+// ---------- Texte ----------
+const uhrzeit = (s, sek) => new Date(s * 1000).toLocaleTimeString("de-CH",
+  { hour: "2-digit", minute: "2-digit", second: sek ? "2-digit" : undefined, hourCycle: "h23", timeZone: ZONE });
 const datum = s => new Date(s * 1000).toLocaleDateString("de-CH",
   { weekday: "long", day: "numeric", month: "long", timeZone: ZONE });
 const tagKey = s => new Date(s * 1000).toLocaleDateString("de-CH", { timeZone: ZONE });
-const jetzt = () => Math.floor(Date.now() / 1000);
+const volt = mv => (mv / 1000).toFixed(2).replace(".", ",") + " V";
+const zwei = n => String(n).padStart(2, "0");
 
 function wann(s) {
   if (tagKey(s) === tagKey(jetzt())) return "heute";
@@ -141,29 +199,144 @@ function wann(s) {
   if (tagKey(s) === tagKey(jetzt() - 86400)) return "gestern";
   return datum(s);
 }
+function dauer(s) {
+  const min = Math.floor(s / 60), h = Math.floor(min / 60), t = Math.floor(h / 24);
+  if (t) return `${t} Tg. ${h % 24} Std.`;
+  if (h) return `${h} Std. ${min % 60} Min.`;
+  return min ? `${min} Min.` : `${Math.floor(s)} Sek.`;
+}
+function signalText(dbm) {
+  if (dbm === 127) return "unbekannt";
+  return `${dbm >= -70 ? "gut" : dbm >= -85 ? "mittel" : "schwach"} (${dbm} dBm)`;
+}
+function startText(g) {
+  if (g & 6) return "Spannungseinbruch";
+  if (g & 1) return "Strom eingeschaltet";
+  if (g & 16) return "Reset-Taste";
+  if (g & 32) return "Watchdog";
+  if (g & 64) return "Neustart nach dem Hochladen";
+  return "unbekannt";
+}
 
-// ---------- Anzeige ----------
+let meldeUhr = 0;
+function melde(text, fehler) {
+  clearTimeout(meldeUhr);
+  if (text && !fehler) meldeUhr = setTimeout(() => melde(""), 5000);
+  $("meldung").textContent = text;
+  $("meldung").className = fehler ? "warn" : "";
+}
+
+// ---------- Log ----------
+const LOG_TEXTE = {
+  1: w => `Gerät gestartet: ${startText(w)}`,
+  2: () => "Uhr gestellt",
+  3: w => `Uhr um ${Math.abs(w)} Sek. ${w > 0 ? "vor" : "zurück"}gestellt`,
+  4: () => "Handy verbunden",
+  5: () => "Verbindung zum Handy beendet",
+  6: w => `Zeiten gespeichert, ${w} eingeschaltet`,
+  7: w => `Automatisch geöffnet, geplant ${zwei(Math.floor(w / 60))}:${zwei(w % 60)}`,
+  8: () => "Von Hand geöffnet",
+  9: () => "Klinke geschlossen",
+  10: w => `Servo-Versorgung wieder gut: ${volt(w)}`,
+  100: () => "Uhr nicht gestellt, es wird nicht gefüttert",
+  101: () => "Ungültige Uhrzeit empfangen",
+  102: () => "Ungültige Fütterungszeiten empfangen",
+  103: w => w < 1000 ? "Servo hat keine Spannung" : `Servo-Versorgung zu tief: ${volt(w)}`,
+  104: w => `Servo-Versorgung zu hoch: ${volt(w)}`,
+  105: w => `Spannung beim Öffnen auf ${volt(w)} eingebrochen`,
+  106: () => "Lage- und Temperatursensor antwortet nicht"
+};
+const istFehler = e => e.c >= 100 || (e.c === 1 && (e.w & 6) > 0);
+
+function logge(text, fehler) {
+  logHandy.push({ t: jetzt(), text, f: !!fehler });
+  logHandy = logHandy.slice(-100);
+  merke("logHandy", logHandy);
+  zeigeLog();
+}
+
+function logAusBytes(dv) {
+  const nr = dv.getUint16(0, true), n = (dv.byteLength - 2) >> 3, liste = [];
+  for (let k = nr - n + 1; k <= nr; k++) {       // ältester zuerst
+    const o = 2 + ((k - 1) % LOG_ANZAHL) * 8;
+    liste.push({ nr: k, t: dv.getUint32(o, true), c: dv.getUint8(o + 4), w: dv.getInt16(o + 6, true) });
+  }
+  return liste;
+}
+
+function alleEintraege() {
+  // Einträge ohne Uhrzeit bleiben neben ihren Nachbarn
+  let spaeter = Infinity;
+  const g = [...logGeraet].reverse().map(e => {
+    const bekannt = e.t > 1767225600;
+    if (bekannt) spaeter = e.t;
+    return { ordnung: spaeter, t: bekannt ? e.t : 0, f: istFehler(e), wo: "Gerät",
+      text: (LOG_TEXTE[e.c] || (() => `Meldung ${e.c}`))(e.w) };
+  });
+  const h = [...logHandy].reverse().map(e => ({ ordnung: e.t, t: e.t, f: e.f, wo: "Handy", text: e.text }));
+  return [...g, ...h].sort((a, b) => a.ordnung === b.ordnung ? 0 : b.ordnung - a.ordnung);
+}
+
+function zeigeLog() {
+  const alle = alleEintraege();
+  const offen = !$("log").hidden;
+  if (offen) { gesehen = jetzt(); merke("gesehen", gesehen); }
+  $("punkt").hidden = offen || !alle.some(e => e.f && e.t > gesehen);
+  if (!offen) return;
+
+  const stand = lade("logZeit", 0);
+  $("logStand").textContent = stand ? `Gerät gelesen: ${wann(stand)}, ${uhrzeit(stand)}` : "Gerät noch nicht gelesen";
+  const liste = $("logListe");
+  liste.textContent = "";
+  let tag = null;
+  for (const e of alle.filter(e => e.f || !$("nurFehler").checked)) {
+    const kopf = e.t ? (w => w[0].toUpperCase() + w.slice(1))(wann(e.t)) : tag ?? "Zeit unbekannt";
+    if (kopf !== tag) {
+      const h = document.createElement("h2");
+      h.textContent = tag = kopf;
+      liste.append(h);
+    }
+    const zeile = document.createElement("div");
+    zeile.className = "eintrag";
+    const zeit = document.createElement("time");
+    zeit.textContent = e.t ? uhrzeit(e.t, true) : "--:--:--";
+    const text = document.createElement("span");
+    text.textContent = (e.f ? "Fehler: " : "") + e.text;
+    if (e.f) text.className = "warn";
+    const wo = document.createElement("small");
+    wo.textContent = e.wo;
+    zeile.append(zeit, text, wo);
+    liste.append(zeile);
+  }
+  if (!liste.firstChild) {
+    const p = document.createElement("p");
+    p.className = "leise"; p.style.marginTop = "24px";
+    p.textContent = $("nurFehler").checked ? "Keine Fehler." : "Noch keine Einträge. Verbinde dich mit dem Gerät.";
+    liste.append(p);
+  }
+}
+
+// ---------- Bedienung ----------
 function zeigeStatus() {
-  if (!status) return;
-  if (!status.uhr) {
+  const s = status;
+  if (!s || (!bereit && s.naechste <= jetzt())) {
+    $("gross").textContent = "–";
+    $("grossText").textContent = "Verbinde dich, um den aktuellen Stand zu sehen.";
+  } else if (!s.uhr) {
     $("gross").textContent = "–";
     $("grossText").textContent = "Die Uhr ist nicht gestellt, es wird nicht gefüttert.";
-  } else if (!status.naechste) {
+  } else if (!s.naechste) {
     $("gross").textContent = "–";
-    $("grossText").textContent = "Keine Zeit ist eingeschaltet.";
+    $("grossText").textContent = "Auf dem Gerät ist keine Zeit eingeschaltet.";
   } else {
-    $("gross").textContent = uhrzeit(status.naechste);
-    const min = Math.max(0, Math.round((status.naechste - jetzt()) / 60));
-    const dauer = min < 60 ? `${min} Min.` : `${Math.floor(min / 60)} Std. ${min % 60} Min.`;
-    $("grossText").textContent = `${wann(status.naechste)}, in ${dauer}`;
+    $("gross").textContent = uhrzeit(s.naechste);
+    $("grossText").textContent = `${wann(s.naechste)}, in ${dauer(Math.max(0, s.naechste - jetzt()))}` +
+      (bereit ? "" : ` (Stand ${wann(s.gelesen)} ${uhrzeit(s.gelesen)})`);
   }
-  $("klinke").textContent =
-    ["Geschlossen, bereit für die nächste Fütterung.",
-     "Offen. Nach dem Nachfüllen wieder schliessen.",
-     "Stellung unbekannt. Bitte einmal schliessen."][status.klinke] || "";
-  $("letzte").textContent = status.letzte
-    ? `Zuletzt automatisch geöffnet: ${wann(status.letzte)}, ${uhrzeit(status.letzte)}`
-    : "Seit dem Einschalten noch nicht automatisch geöffnet.";
+  $("klinke").textContent = !bereit ? "Zum Öffnen und Schliessen musst du verbunden sein."
+    : s && s.klinke === 1 ? "Offen, schliesst automatisch." : "Geschlossen. Öffnen dauert 2 Sekunden.";
+  $("letzte").textContent = s && s.letzte
+    ? `Zuletzt automatisch geöffnet: ${wann(s.letzte)}, ${uhrzeit(s.letzte)}` : "";
 }
 
 function zeigeTag() {
@@ -187,10 +360,21 @@ function zeigeTag() {
   }
 }
 
+function zeigeEntwurf() {
+  $("speichern").disabled = uebertragen || !geaendert;
+  $("speichern").textContent = uebertragen ? "Überträgt …" : geaendert ? "Übertragen" : "Übertragen ✓";
+  $("entwurf").hidden = !geaendert;
+  $("entwurf").textContent = uebertragen
+    ? "Wird übertragen, sobald die Verbindung steht."
+    : "Nur auf dem Handy. «Übertragen» ersetzt die Zeiten auf dem Gerät.";
+}
+
 function setzeGeaendert(wert) {
   geaendert = wert;
-  $("speichern").disabled = !wert;
-  $("speichern").textContent = wert ? "Speichern" : "Gespeichert";
+  if (wert) uebertragen = false;     // neue Änderung zuerst wieder bestätigen
+  merke("geaendert", geaendert);
+  merke("zeiten", zeiten);
+  zeigeEntwurf();
 }
 
 function zeigeListe() {
@@ -211,7 +395,7 @@ function zeigeListe() {
 
     const t = document.createElement("input");
     t.type = "time"; t.required = true;
-    t.value = `${String(z.h).padStart(2, "0")}:${String(z.m).padStart(2, "0")}`;
+    t.value = `${zwei(z.h)}:${zwei(z.m)}`;
     t.setAttribute("aria-label", `Zeit ${i + 1}`);
     t.onchange = () => {
       if (!t.value) { zeigeListe(); return; }
@@ -232,21 +416,132 @@ function zeigeListe() {
   zeigeTag();
 }
 
-function zeigeVerbunden(ja) {
-  $("start").hidden = ja;
-  $("geraet").hidden = !ja;
-  $("trennen").hidden = !ja;
-  $("verbinden").disabled = false;
-  $("verbinden").textContent = "Verbinden";
+// ---------- Zustand ----------
+function zeigeZustand() {
+  const liste = $("zustandListe");
+  liste.textContent = "";
+  const m = messwerte;
+  $("zustandStand").textContent = !m ? "Verbinde dich, um die Messwerte zu sehen."
+    : bereit ? "Live, alle 2 Sekunden aktualisiert"
+    : `Nicht verbunden. Letzte Werte von ${uhrzeit(m.t, true)}`;
+  if (!m) return;
+
+  const gruppe = (titel, zeilen, hinweis) => {
+    const h = document.createElement("h2");
+    h.textContent = titel;
+    const dl = document.createElement("dl");
+    for (const [name, wert, warn] of zeilen) {
+      const d = document.createElement("div");
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = name; dd.textContent = wert;
+      if (warn) dd.className = "warn";
+      d.append(dt, dd); dl.append(d);
+    }
+    liste.append(h, dl);
+    if (hinweis) {
+      const p = document.createElement("p");
+      p.className = "hinweis"; p.textContent = hinweis;
+      liste.append(p);
+    }
+  };
+  const g = v => (v / 1000).toFixed(2).replace(".", ",").replace("-", "−") + " g";
+  const servoDa = m.servo !== 0xFFFF;
+  const servoLage = m.servo < 1000 ? "fehlt" : m.servo < 4500 ? "zu tief" : m.servo > 6200 ? "zu hoch" : "gut";
+
+  gruppe("Versorgung", [
+    ["Servo", servoDa ? `${volt(m.servo)}, ${servoLage}` : "nicht verdrahtet", servoDa && servoLage !== "gut"],
+    ...(m.tief !== 0xFFFF ? [["Tiefster Wert beim Öffnen", volt(m.tief), m.tief < 4300]] : []),
+    ["Elektronik (soll 3,3 V)", volt(m.board), m.board < 3100 || m.board > 3500]
+  ], servoDa ? "" : "Für die Servo-Spannung braucht es zwei Widerstände: 5 V über 47 kΩ an A1, A1 über 10 kΩ an GND.");
+  gruppe("Aktoren", [
+    ["Klinke", status && status.klinke === 1 ? "offen" : "geschlossen"],
+    ["Servo Sollwinkel", `${m.winkel}°`],
+    ["Servo Signal", m.aktiv ? "aktiv" : "aus"]
+  ], "Der Servo meldet seine echte Stellung nicht zurück.");
+  gruppe("Sensoren auf dem Board", m.temp === 0x7FFF ? [["Lage und Temperatur", "keine Antwort", true]] : [
+    ["Temperatur", (m.temp / 10).toFixed(1).replace(".", ",").replace("-", "−") + " °C"],
+    ["Beschleunigung X", g(m.lage[0])], ["Beschleunigung Y", g(m.lage[1])], ["Beschleunigung Z", g(m.lage[2])]
+  ], m.temp === 0x7FFF ? "" : "Das Board erwärmt sich selbst, die Luft ist etwas kühler.");
+  gruppe("Gerät", [
+    ["Uhr", status && status.uhr ? "gestellt" : "nicht gestellt", !(status && status.uhr)],
+    ["Bluetooth-Signal", signalText(m.signal), m.signal < -85],
+    ["Läuft seit", dauer(m.laufzeit)],
+    ["Letzter Start", startText(m.start), (m.start & 6) > 0]
+  ]);
 }
 
-// ---------- Daten ----------
+function zeigeVerbindung(text, art) {
+  $("verbindung").textContent = text;
+  $("verbindung").className = art || "";
+  $("verbinden").textContent = bereit ? "Trennen" : gewollt ? "Abbrechen" : "Verbinden";
+  $("verbinden").classList.toggle("haupt", !gewollt);
+  $("auf").disabled = $("zu").disabled = !bereit;
+}
+
+// ---------- Bluetooth ----------
+// Es ist nur ein Vorgang gleichzeitig erlaubt, darum alles in eine Reihe
+let reihe = Promise.resolve();
+const nacheinander = f => (reihe = reihe.catch(() => {}).then(f));
+
+function mitFrist(p, ms, text) {
+  let uhr;
+  return Promise.race([p, new Promise((_, nein) => { uhr = setTimeout(() => nein(new Error(text)), ms); })])
+    .finally(() => clearTimeout(uhr));
+}
+
+// versuche > 1 nur für Vorgänge, die man gefahrlos wiederholen kann
+function funk(f, versuche = 3) {
+  return nacheinander(async () => {
+    for (let i = 1; ; i++) {
+      if (!geraet || !geraet.gatt.connected) throw new Error("Nicht verbunden");
+      try {
+        return await mitFrist(f(), 8000, "Zeitüberschreitung");
+      } catch (e) {
+        // Nach einer Zeitüberschreitung hängt der Vorgang, dann hilft nur neu verbinden
+        if (e.message === "Zeitüberschreitung") geraet.gatt.disconnect();
+        if (i >= versuche || !geraet.gatt.connected) throw e;
+        await warte(300);
+      }
+    }
+  });
+}
+
 function leseStatus(dv) {
+  const vorher = status;
   status = {
     uhr: dv.getUint8(0) === 1, klinke: dv.getUint8(1),
-    letzte: dv.getUint32(2, true), naechste: dv.getUint32(6, true)
+    letzte: dv.getUint32(2, true), naechste: dv.getUint32(6, true),
+    logNr: dv.getUint16(14, true), gelesen: jetzt()
   };
+  merke("status", status);
   zeigeStatus();
+  if (vorher && vorher.logNr !== status.logNr && bereit) planeLog();
+}
+
+let logUhr = 0;
+function planeLog() {
+  clearTimeout(logUhr);
+  logUhr = setTimeout(() => holeLog().catch(console.error), 1200);
+}
+async function holeLog() {
+  if (!geraet || !geraet.gatt.connected) return;
+  logGeraet = logAusBytes(await funk(() => ch.log.readValue()));
+  merke("logGeraet", logGeraet);
+  merke("logZeit", jetzt());
+  zeigeLog();
+}
+
+async function holeMesswerte() {
+  const d = await funk(() => ch.zustand.readValue());
+  messwerte = {
+    t: jetzt(), board: d.getUint16(0, true), servo: d.getUint16(2, true), tief: d.getUint16(4, true),
+    temp: d.getInt16(6, true), lage: [8, 10, 12].map(o => d.getInt16(o, true)),
+    signal: d.getInt8(14), winkel: d.getUint8(15), aktiv: d.getUint8(16) === 1,
+    start: d.getUint8(17), laufzeit: d.getUint32(18, true)
+  };
+  if (!bereit) return;
+  zeigeVerbindung(messwerte.signal === 127 ? "Verbunden" : `Verbunden, Signal ${signalText(messwerte.signal)}`, "da");
+  if (!$("zustand").hidden) zeigeZustand();
 }
 
 function planAusBytes(dv) {
@@ -258,117 +553,207 @@ function planAusBytes(dv) {
   }
   return p;
 }
-
 function planAlsBytes() {
   const b = new Uint8Array(MAX * 3);
   zeiten.forEach((z, i) => b.set([z.an ? 1 : 0, z.h, z.m], i * 3));
   return b;
 }
 
-async function verbinde() {
-  if (!navigator.bluetooth) return;
-  melde("");
-  let gewaehlt;
-  try {
-    gewaehlt = await navigator.bluetooth.requestDevice({ filters: [{ services: [uuid(1)] }] });
-  } catch (e) {
-    if (e.name !== "NotFoundError") melde(`Bluetooth ist nicht verfügbar: ${e.message}`, true);
-    return;
-  }
-  $("verbinden").disabled = true;
-  $("verbinden").textContent = "Verbinde …";
-  try {
-    geraet = gewaehlt;
-    geraet.removeEventListener("gattserverdisconnected", getrennt);
-    geraet.addEventListener("gattserverdisconnected", getrennt);
-    const server = await geraet.gatt.connect();
-    const dienst = await server.getPrimaryService(uuid(1));
-    ch = {};
-    for (const [name, n] of [["klinke", 2], ["zeit", 3], ["plan", 4], ["status", 5]]) {
-      ch[name] = await dienst.getCharacteristic(uuid(n));
-    }
-    await ch.status.startNotifications();
-    ch.status.addEventListener("characteristicvaluechanged", e => leseStatus(e.target.value));
+async function spieleAuf() {
+  const soll = planAlsBytes();
+  await funk(() => ch.plan.writeValueWithResponse(soll));
+  await warte(200);
+  const ist = await funk(() => ch.plan.readValue());
+  if (soll.some((v, i) => ist.getUint8(i) !== v)) throw new Error("Rücklesen stimmt nicht");
+  uebertragen = false;
+  // Während der Übertragung kann schon wieder etwas geändert worden sein
+  setzeGeaendert(planAlsBytes().some((v, i) => v !== soll[i]));
+  logge("Zeiten übertragen und geprüft");
+  melde("Zeiten sind auf dem Gerät.");
+}
 
+// Eine Sitzung aufbauen: verbinden, Uhr stellen, Zeiten abgleichen
+async function baueAuf(g) {
+  reihe = Promise.resolve();
+  const server = await mitFrist(g.gatt.connect(), 12000, "Gerät antwortet nicht");
+  verbundenSeit = Date.now();
+  const dienst = await mitFrist(server.getPrimaryService(uuid(1)), 10000, "Gerät antwortet nicht");
+  const neu = {};
+  for (const [name, n] of [["klinke", 2], ["zeit", 3], ["plan", 4], ["status", 5], ["log", 6], ["zustand", 7]]) {
+    neu[name] = await mitFrist(dienst.getCharacteristic(uuid(n)), 8000, "Gerät antwortet nicht");
+  }
+  ch = neu;
+  await funk(() => ch.status.startNotifications());
+  ch.status.addEventListener("characteristicvaluechanged", e => leseStatus(e.target.value));
+
+  await funk(() => {
     const b = new DataView(new ArrayBuffer(4));
     b.setUint32(0, Math.round(Date.now() / 1000), true);
-    await ch.zeit.writeValueWithResponse(b);
+    return ch.zeit.writeValueWithResponse(b);
+  });
 
-    zeiten = planAusBytes(await ch.plan.readValue());
-    setzeGeaendert(false);
+  if (uebertragen) {
+    await spieleAuf();
+  } else if (!geaendert) {
+    const vomGeraet = planAusBytes(await funk(() => ch.plan.readValue()));
+    if (!vomGeraet.length && zeiten.length) {
+      setzeGeaendert(true);
+      melde("Auf dem Gerät sind keine Zeiten gespeichert. Übertrage sie nochmals.", true);
+    } else {
+      zeiten = vomGeraet;
+      setzeGeaendert(false);
+    }
     zeigeListe();
-    zeigeVerbunden(true);
-    await new Promise(r => setTimeout(r, 300));
-    leseStatus(await ch.status.readValue());
-    melde("Verbunden, Uhr gestellt.");
-  } catch (e) {
-    if (geraet && geraet.gatt.connected) geraet.gatt.disconnect();
-    zeigeVerbunden(false);
-    melde("Verbindung fehlgeschlagen. Geh näher ans Gerät, trenne andere Bluetooth-Apps und versuche es erneut.", true);
-    console.error(e);
   }
+  await warte(200);
+  leseStatus(await funk(() => ch.status.readValue()));
+  if (uebertragen) await spieleAuf();  // inzwischen angetippt
+  bereit = true;
+  zeigeVerbindung("Verbunden", "da");
+  zeigeStatus();
+}
+
+async function haltVerbindung() {
+  if (laeuft) return;
+  laeuft = true;
+  let versuch = 0;
+  while (gewollt && !bereit) {
+    if (document.hidden) { await warte(500); continue; }
+    versuch++;
+    const g = geraet;                  // «Trennen» setzt geraet auf null
+    zeigeVerbindung(versuch === 1 ? "Verbinde …" : `Verbinde, Versuch ${versuch} …`, "sucht");
+    try {
+      await baueAuf(g);
+      if (!gewollt) { g.gatt.disconnect(); break; }
+      logge(versuch === 1 ? "Verbunden" : `Verbunden nach ${versuch} Versuchen`);
+      holeLog().then(holeMesswerte).catch(console.error);
+      // Falls die Verbindung genau jetzt schon wieder weg ist
+      if (!g.gatt.connected) bereit = false;
+    } catch (e) {
+      bereit = false;
+      console.warn(e);
+      if (gewollt && g.gatt.connected && e.name === "NotFoundError") {
+        gewollt = false;
+        logge("Der Sketch auf dem Arduino passt nicht zu dieser Seite", true);
+        melde("Auf dem Arduino läuft noch ein alter Sketch. Lade HeuTimer_Test3 hoch. Hast du das schon, schalte Bluetooth am Handy kurz aus und ein.", true);
+      }
+      g.gatt.disconnect();
+      if (versuch === 1 && gewollt) logge(`Verbinden fehlgeschlagen: ${e.message}`, true);
+      const pause = [1000, 1000, 2000, 3000, 5000][Math.min(versuch - 1, 4)];
+      for (let t = 0; t < pause && gewollt; t += 200) await warte(200);
+    }
+  }
+  laeuft = false;
+  if (!gewollt) zeigeGetrennt();
+}
+
+function zeigeGetrennt() {
+  bereit = false;
+  zeigeVerbindung("Nicht verbunden");
+  zeigeStatus();
+  if (!$("zustand").hidden) zeigeZustand();
 }
 
 function getrennt() {
-  const offen = geaendert;
-  status = null;
-  geaendert = false;
-  zeigeVerbunden(false);
-  melde(offen ? "Verbindung getrennt. Die letzten Änderungen wurden nicht gespeichert."
-              : "Verbindung getrennt. Der Heu-Timer läuft selbst weiter.", offen);
+  if (!bereit) return;                 // Aufbau läuft noch, die Schleife kümmert sich
+  bereit = false;
+  zeigeStatus();
+  if (!$("zustand").hidden) zeigeZustand();
+  if (!gewollt) return;
+  const signal = messwerte && messwerte.signal !== 127 ? `, letztes Signal ${messwerte.signal} dBm` : "";
+  logge(`Verbindung verloren nach ${dauer((Date.now() - verbundenSeit) / 1000)}${signal}`, true);
+  haltVerbindung();
 }
 
-async function speichere() {
-  const doppelt = new Set(zeiten.map(z => z.h * 60 + z.m)).size < zeiten.length;
-  if (doppelt) { melde("Zwei Zeiten sind gleich. Bitte eine ändern oder löschen.", true); return; }
+async function verbinde() {
+  if (!navigator.bluetooth) return;
+  if (!geraet) {
+    try {
+      geraet = await navigator.bluetooth.requestDevice({ filters: [{ services: [uuid(1)] }] });
+      geraet.addEventListener("gattserverdisconnected", getrennt);
+    } catch (e) {
+      uebertragen = false;
+      zeigeEntwurf();
+      if (e.name !== "NotFoundError") melde(`Bluetooth ist nicht verfügbar: ${e.message}`, true);
+      return;
+    }
+  }
+  gewollt = true;
+  melde("");
+  haltVerbindung();
+}
+
+function trenne() {
+  gewollt = false;
+  uebertragen = false;
+  zeigeEntwurf();
+  if (bereit) logge("Verbindung von Hand getrennt");
+  if (geraet) geraet.gatt.disconnect();
+  geraet = null;                       // beim nächsten Mal Gerät neu wählen
+  zeigeGetrennt();
+}
+
+async function uebertrage() {
+  if (new Set(zeiten.map(z => z.h * 60 + z.m)).size < zeiten.length) {
+    melde("Zwei Zeiten sind gleich. Bitte eine ändern oder löschen.", true);
+    return;
+  }
   zeiten.sort((a, b) => a.h * 60 + a.m - b.h * 60 - b.m);
   zeigeListe();
-  $("speichern").disabled = true;
-  $("speichern").textContent = "Speichere …";
-  const soll = planAlsBytes();
+  setzeGeaendert(true);
+  uebertragen = true;
+  zeigeEntwurf();
+  if (!bereit) { verbinde(); return; }  // die Schleife überträgt beim Verbinden
   try {
-    await nacheinander(async () => {
-      await ch.plan.writeValueWithResponse(soll);
-      await new Promise(r => setTimeout(r, 300));
-      const ist = await ch.plan.readValue();
-      if (soll.some((v, i) => ist.getUint8(i) !== v)) throw new Error("Rücklesen stimmt nicht");
-      leseStatus(await ch.status.readValue());
-    });
-    // Während des Speicherns kann schon wieder etwas geändert worden sein
-    setzeGeaendert(planAlsBytes().some((v, i) => v !== soll[i]));
-    melde("Zeiten im Gerät gespeichert.");
+    await spieleAuf();
   } catch (e) {
-    if (geraet && geraet.gatt.connected) {
-      setzeGeaendert(true);
-      melde("Speichern fehlgeschlagen. Bitte nochmals versuchen.", true);
-    }
-    console.error(e);
+    console.warn(e);
+    logge(`Übertragung unterbrochen: ${e.message}`, true);
+    // Neu verbinden, dort wird es nochmals versucht
+    if (geraet && geraet.gatt.connected) geraet.gatt.disconnect();
   }
 }
 
 async function stelle(offen) {
-  if (offen && !confirm("Klinke jetzt öffnen? Das Netz sinkt dann ab.")) return;
+  if (offen && !confirm("Klinke jetzt für 2 Sekunden öffnen? Das Netz sinkt dann ab.")) return;
   $("auf").disabled = $("zu").disabled = true;
   try {
-    await nacheinander(async () => {
-      await ch.klinke.writeValueWithResponse(new Uint8Array([offen ? 1 : 0]));
-      await new Promise(r => setTimeout(r, 900));   // Servo braucht 0,6 s
-      leseStatus(await ch.status.readValue());
-    });
-    melde(offen ? "Klinke geöffnet." : "Klinke geschlossen.");
+    // Nie automatisch wiederholen, sonst könnte die Klinke zweimal öffnen
+    await funk(() => ch.klinke.writeValueWithResponse(new Uint8Array([offen ? 1 : 0])), 1);
+    melde(offen ? "Klinke öffnet für 2 Sekunden." : "Klinke geschlossen.");
   } catch (e) {
-    if (geraet && geraet.gatt.connected) melde("Das hat nicht geklappt. Bitte nochmals versuchen.", true);
-    console.error(e);
+    logge(`Befehl «${offen ? "Öffnen" : "Schliessen"}» unsicher: ${e.message}`, true);
+    melde("Die Verbindung war weg. Schau im Log nach, ob die Klinke geöffnet hat.", true);
   }
-  $("auf").disabled = $("zu").disabled = false;
+  if (bereit) $("auf").disabled = $("zu").disabled = false;
 }
 
-// ---------- Knöpfe ----------
-$("verbinden").onclick = verbinde;
-$("trennen").onclick = () => {
-  if (geaendert && !confirm("Änderungen sind nicht gespeichert. Trotzdem trennen?")) return;
-  geraet.gatt.disconnect();
-};
+// ---------- Knöpfe und Register ----------
+const REGISTER = ["bedienung", "log", "zustand"];
+function zeigeRegister(name) {
+  for (const r of REGISTER) {
+    $(r).hidden = r !== name;
+    $("tab-" + r).setAttribute("aria-selected", r === name);
+    $("tab-" + r).tabIndex = r === name ? 0 : -1;
+  }
+  if (name === "log") zeigeLog();
+  if (name === "zustand") {
+    zeigeZustand();
+    if (bereit) holeMesswerte().catch(console.warn);
+  }
+}
+REGISTER.forEach((r, i) => {
+  $("tab-" + r).onclick = () => zeigeRegister(r);
+  $("tab-" + r).onkeydown = e => {
+    const d = { ArrowRight: 1, ArrowLeft: 2 }[e.key];
+    if (!d) return;
+    const ziel = REGISTER[(i + d) % 3];
+    zeigeRegister(ziel);
+    $("tab-" + ziel).focus();
+  };
+});
+
+$("verbinden").onclick = () => gewollt ? trenne() : verbinde();
 $("neu").onclick = () => {
   const belegt = new Set(zeiten.map(z => z.h * 60 + z.m));
   let t = 22 * 60;
@@ -377,15 +762,31 @@ $("neu").onclick = () => {
   setzeGeaendert(true);
   zeigeListe();
 };
-$("speichern").onclick = speichere;
+$("speichern").onclick = uebertrage;
 $("auf").onclick = () => stelle(true);
 $("zu").onclick = () => stelle(false);
-setInterval(() => { if (status) { zeigeStatus(); zeigeTag(); } }, 15000);
+$("nurFehler").onchange = zeigeLog;
 
+// Messwerte: im Register «Zustand» alle 2 s, sonst alle 10 s fürs Signal
+let runde = 0, misst = false;
+setInterval(async () => {
+  runde++;
+  if (!bereit || document.hidden || misst) return;
+  if ($("zustand").hidden && runde % 5) return;
+  misst = true;
+  try { await holeMesswerte(); } catch (e) { console.warn(e); }
+  misst = false;
+}, 2000);
+setInterval(() => { zeigeStatus(); zeigeTag(); }, 15000);
+
+zeigeListe();
+zeigeEntwurf();
+zeigeGetrennt();
+zeigeLog();
 if (!navigator.bluetooth) {
-  $("startText").textContent = window.isSecureContext
+  melde(window.isSecureContext
     ? "Dieser Browser unterstützt kein Bluetooth. Öffne die Seite in Chrome auf Android."
-    : "Bluetooth geht nur über eine https-Adresse. Öffne die Seite über ihre Internetadresse.";
+    : "Bluetooth geht nur über https oder localhost. Öffne die Seite über diese Adresse.", true);
   $("verbinden").disabled = true;
 }
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
