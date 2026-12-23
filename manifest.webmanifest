@@ -1,0 +1,10 @@
+{
+  "name": "Heu-Timer",
+  "short_name": "Heu-Timer",
+  "lang": "de-CH",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#16211f",
+  "theme_color": "#16211f",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

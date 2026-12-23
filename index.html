@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heu-Timer</title>
+<meta name="theme-color" content="#16211f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<style>
+  :root {
+    --grund: #16211f; --flaeche: #21302d; --linie: #3a4d48;
+    --text: #eef3ef; --leise: #a9bab3; --heu: #e9c04f; --heu-text: #231b02;
+    --warn: #ff9f80; --gut: #8fd6a4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--grund); color: var(--text);
+    font: 17px/1.45 system-ui, Roboto, sans-serif;
+  }
+  main { max-width: 480px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 17px; margin: 32px 0 12px; }
+  p { margin: 0; }
+  [hidden] { display: none !important; }
+  .leise { color: var(--leise); font-size: 15px; }
+  button {
+    font: inherit; font-weight: 600; min-height: 48px; padding: 0 18px;
+    border-radius: 10px; border: 1px solid var(--linie);
+    background: var(--flaeche); color: var(--text); cursor: pointer;
+  }
+  button.haupt { background: var(--heu); border-color: var(--heu); color: var(--heu-text); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--heu); outline-offset: 2px; }
+  .breit { width: 100%; }
+
+  #start { padding: 56px 0 0; }
+  #start p { margin-bottom: 24px; }
+
+  #gross { font-size: 64px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  .naechste { margin-top: 24px; }
+
+  .tag { position: relative; height: 44px; margin: 24px 0 52px; border-radius: 10px; background: var(--flaeche); }
+  .tag i { position: absolute; top: 6px; bottom: 6px; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--heu); }
+  .tag b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); }
+  .tag span { position: absolute; top: 48px; font-size: 13px; color: var(--leise); transform: translateX(-50%); }
+  .tag span:first-of-type { transform: none; }
+  .tag span:last-of-type { transform: translateX(-100%); }
+
+  .zeit { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--linie); }
+  .zeit input[type=time] {
+    font: inherit; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums;
+    flex: 1; min-width: 0; height: 48px; padding: 0 8px; color: var(--text);
+    background: transparent; border: 0; border-radius: 8px; color-scheme: dark;
+  }
+  .zeit.aus input[type=time] { color: var(--leise); }
+  .zeit button { min-width: 48px; padding: 0; border-color: transparent; background: transparent; color: var(--leise); font-size: 24px; font-weight: 400; }
+  .schalter { width: 52px; height: 48px; margin: 0; appearance: none; cursor: pointer; position: relative; border-radius: 10px; }
+  .schalter::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 30px; border-radius: 15px; background: var(--linie); }
+  .schalter::after { content: ""; position: absolute; left: 4px; top: 13px; width: 22px; height: 22px; border-radius: 50%; background: var(--text); transition: transform .15s; }
+  .schalter:checked::before { background: var(--heu); }
+  .schalter:checked::after { transform: translateX(22px); background: var(--heu-text); }
+  .reihe { display: flex; gap: 12px; margin-top: 16px; }
+  .reihe button { flex: 1; }
+  #keineZeiten { padding: 8px 0 4px; }
+
+  #meldung { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; font-size: 15px; color: var(--gut); background: var(--grund); }
+  #meldung:empty { display: none; }
+  #meldung.fehler { color: var(--warn); }
+  @media (prefers-reduced-motion: reduce) { .schalter::after { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Heu-Timer</h1>
+    <button id="trennen" hidden>Trennen</button>
+  </header>
+
+  <section id="start">
+    <p id="startText">Gehe zum Gerät und verbinde dich. Die Uhr wird dabei automatisch gestellt.</p>
+    <button id="verbinden" class="haupt breit">Verbinden</button>
+  </section>
+
+  <section id="geraet" hidden>
+    <div class="naechste">
+      <p class="leise">Nächste Fütterung</p>
+      <p id="gross">–</p>
+      <p id="grossText" class="leise"></p>
+    </div>
+    <div class="tag" id="tag" aria-hidden="true"></div>
+
+    <h2>Fütterungszeiten</h2>
+    <p id="keineZeiten" class="leise">Noch keine Zeiten eingestellt.</p>
+    <div id="liste"></div>
+    <div class="reihe">
+      <button id="neu">Zeit hinzufügen</button>
+      <button id="speichern" class="haupt" disabled>Speichern</button>
+    </div>
+
+    <h2>Klinke</h2>
+    <p id="klinke"></p>
+    <p id="letzte" class="leise"></p>
+    <div class="reihe">
+      <button id="zu">Schliessen</button>
+      <button id="auf">Öffnen</button>
+    </div>
+  </section>
+
+  <p id="meldung" role="status"></p>
+</main>
+
+<script>
+"use strict";
+const uuid = n => `7a1c000${n}-5b0e-4c57-9d3a-2f6e8b1d4c10`;
+const MAX = 6;
+const ZONE = "Europe/Zurich";   // das Gerät rechnet fest mit Schweizer Zeit
+const $ = id => document.getElementById(id);
+
+let geraet = null, ch = {}, zeiten = [], geaendert = false, status = null;
+
+// Bluetooth erlaubt nur einen Vorgang gleichzeitig, darum alles in eine Reihe
+let reihe = Promise.resolve();
+const nacheinander = f => (reihe = reihe.catch(() => {}).then(f));
+
+function melde(text, fehler) {
+  $("meldung").textContent = text;
+  $("meldung").className = fehler ? "fehler" : "";
+}
+const uhrzeit = s => new Date(s * 1000).toLocaleTimeString("de-CH",
+  { hour: "2-digit", minute: "2-digit", timeZone: ZONE });
+const datum = s => new Date(s * 1000).toLocaleDateString("de-CH",
+  { weekday: "long", day: "numeric", month: "long", timeZone: ZONE });
+const tagKey = s => new Date(s * 1000).toLocaleDateString("de-CH", { timeZone: ZONE });
+const jetzt = () => Math.floor(Date.now() / 1000);
+
+function wann(s) {
+  if (tagKey(s) === tagKey(jetzt())) return "heute";
+  if (tagKey(s) === tagKey(jetzt() + 86400)) return "morgen";
+  if (tagKey(s) === tagKey(jetzt() - 86400)) return "gestern";
+  return datum(s);
+}
+
+// ---------- Anzeige ----------
+function zeigeStatus() {
+  if (!status) return;
+  if (!status.uhr) {
+    $("gross").textContent = "–";
+    $("grossText").textContent = "Die Uhr ist nicht gestellt, es wird nicht gefüttert.";
+  } else if (!status.naechste) {
+    $("gross").textContent = "–";
+    $("grossText").textContent = "Keine Zeit ist eingeschaltet.";
+  } else {
+    $("gross").textContent = uhrzeit(status.naechste);
+    const min = Math.max(0, Math.round((status.naechste - jetzt()) / 60));
+    const dauer = min < 60 ? `${min} Min.` : `${Math.floor(min / 60)} Std. ${min % 60} Min.`;
+    $("grossText").textContent = `${wann(status.naechste)}, in ${dauer}`;
+  }
+  $("klinke").textContent =
+    ["Geschlossen, bereit für die nächste Fütterung.",
+     "Offen. Nach dem Nachfüllen wieder schliessen.",
+     "Stellung unbekannt. Bitte einmal schliessen."][status.klinke] || "";
+  $("letzte").textContent = status.letzte
+    ? `Zuletzt automatisch geöffnet: ${wann(status.letzte)}, ${uhrzeit(status.letzte)}`
+    : "Seit dem Einschalten noch nicht automatisch geöffnet.";
+}
+
+function zeigeTag() {
+  const prozent = m => `${m / 14.4}%`;
+  const el = $("tag");
+  el.textContent = "";
+  for (const z of zeiten) if (z.an) {
+    const i = document.createElement("i");
+    i.style.left = prozent(z.h * 60 + z.m);
+    el.append(i);
+  }
+  const [h, m] = uhrzeit(jetzt()).split(":").map(Number);
+  const b = document.createElement("b");
+  b.style.left = prozent(h * 60 + m);
+  el.append(b);
+  for (const s of [0, 6, 12, 18, 24]) {
+    const t = document.createElement("span");
+    t.style.left = prozent(s * 60);
+    t.textContent = s;
+    el.append(t);
+  }
+}
+
+function setzeGeaendert(wert) {
+  geaendert = wert;
+  $("speichern").disabled = !wert;
+  $("speichern").textContent = wert ? "Speichern" : "Gespeichert";
+}
+
+function zeigeListe() {
+  const liste = $("liste");
+  liste.textContent = "";
+  zeiten.forEach((z, i) => {
+    const zeile = document.createElement("div");
+    zeile.className = "zeit" + (z.an ? "" : " aus");
+
+    const an = document.createElement("input");
+    an.type = "checkbox"; an.className = "schalter"; an.checked = z.an;
+    an.setAttribute("role", "switch");
+    an.setAttribute("aria-label", `Zeit ${i + 1} einschalten`);
+    an.onchange = () => {
+      z.an = an.checked; zeile.classList.toggle("aus", !z.an);
+      setzeGeaendert(true); zeigeTag();
+    };
+
+    const t = document.createElement("input");
+    t.type = "time"; t.required = true;
+    t.value = `${String(z.h).padStart(2, "0")}:${String(z.m).padStart(2, "0")}`;
+    t.setAttribute("aria-label", `Zeit ${i + 1}`);
+    t.onchange = () => {
+      if (!t.value) { zeigeListe(); return; }
+      [z.h, z.m] = t.value.split(":").map(Number);
+      setzeGeaendert(true); zeigeTag();
+    };
+
+    const weg = document.createElement("button");
+    weg.textContent = "×";
+    weg.setAttribute("aria-label", `Zeit ${i + 1} löschen`);
+    weg.onclick = () => { zeiten.splice(i, 1); setzeGeaendert(true); zeigeListe(); };
+
+    zeile.append(an, t, weg);
+    liste.append(zeile);
+  });
+  $("keineZeiten").hidden = zeiten.length > 0;
+  $("neu").disabled = zeiten.length >= MAX;
+  zeigeTag();
+}
+
+function zeigeVerbunden(ja) {
+  $("start").hidden = ja;
+  $("geraet").hidden = !ja;
+  $("trennen").hidden = !ja;
+  $("verbinden").disabled = false;
+  $("verbinden").textContent = "Verbinden";
+}
+
+// ---------- Daten ----------
+function leseStatus(dv) {
+  status = {
+    uhr: dv.getUint8(0) === 1, klinke: dv.getUint8(1),
+    letzte: dv.getUint32(2, true), naechste: dv.getUint32(6, true)
+  };
+  zeigeStatus();
+}
+
+function planAusBytes(dv) {
+  const p = [];
+  for (let i = 0; i < MAX; i++) {
+    const z = { an: dv.getUint8(i * 3) === 1, h: dv.getUint8(i * 3 + 1), m: dv.getUint8(i * 3 + 2) };
+    // Ganz leere Plätze (aus, 00:00) nicht anzeigen
+    if (z.an || z.h || z.m) p.push(z);
+  }
+  return p;
+}
+
+function planAlsBytes() {
+  const b = new Uint8Array(MAX * 3);
+  zeiten.forEach((z, i) => b.set([z.an ? 1 : 0, z.h, z.m], i * 3));
+  return b;
+}
+
+async function verbinde() {
+  if (!navigator.bluetooth) return;
+  melde("");
+  let gewaehlt;
+  try {
+    gewaehlt = await navigator.bluetooth.requestDevice({ filters: [{ services: [uuid(1)] }] });
+  } catch (e) {
+    if (e.name !== "NotFoundError") melde(`Bluetooth ist nicht verfügbar: ${e.message}`, true);
+    return;
+  }
+  $("verbinden").disabled = true;
+  $("verbinden").textContent = "Verbinde …";
+  try {
+    geraet = gewaehlt;
+    geraet.removeEventListener("gattserverdisconnected", getrennt);
+    geraet.addEventListener("gattserverdisconnected", getrennt);
+    const server = await geraet.gatt.connect();
+    const dienst = await server.getPrimaryService(uuid(1));
+    ch = {};
+    for (const [name, n] of [["klinke", 2], ["zeit", 3], ["plan", 4], ["status", 5]]) {
+      ch[name] = await dienst.getCharacteristic(uuid(n));
+    }
+    await ch.status.startNotifications();
+    ch.status.addEventListener("characteristicvaluechanged", e => leseStatus(e.target.value));
+
+    const b = new DataView(new ArrayBuffer(4));
+    b.setUint32(0, Math.round(Date.now() / 1000), true);
+    await ch.zeit.writeValueWithResponse(b);
+
+    zeiten = planAusBytes(await ch.plan.readValue());
+    setzeGeaendert(false);
+    zeigeListe();
+    zeigeVerbunden(true);
+    await new Promise(r => setTimeout(r, 300));
+    leseStatus(await ch.status.readValue());
+    melde("Verbunden, Uhr gestellt.");
+  } catch (e) {
+    if (geraet && geraet.gatt.connected) geraet.gatt.disconnect();
+    zeigeVerbunden(false);
+    melde("Verbindung fehlgeschlagen. Geh näher ans Gerät, trenne andere Bluetooth-Apps und versuche es erneut.", true);
+    console.error(e);
+  }
+}
+
+function getrennt() {
+  const offen = geaendert;
+  status = null;
+  geaendert = false;
+  zeigeVerbunden(false);
+  melde(offen ? "Verbindung getrennt. Die letzten Änderungen wurden nicht gespeichert."
+              : "Verbindung getrennt. Der Heu-Timer läuft selbst weiter.", offen);
+}
+
+async function speichere() {
+  const doppelt = new Set(zeiten.map(z => z.h * 60 + z.m)).size < zeiten.length;
+  if (doppelt) { melde("Zwei Zeiten sind gleich. Bitte eine ändern oder löschen.", true); return; }
+  zeiten.sort((a, b) => a.h * 60 + a.m - b.h * 60 - b.m);
+  zeigeListe();
+  $("speichern").disabled = true;
+  $("speichern").textContent = "Speichere …";
+  const soll = planAlsBytes();
+  try {
+    await nacheinander(async () => {
+      await ch.plan.writeValueWithResponse(soll);
+      await new Promise(r => setTimeout(r, 300));
+      const ist = await ch.plan.readValue();
+      if (soll.some((v, i) => ist.getUint8(i) !== v)) throw new Error("Rücklesen stimmt nicht");
+      leseStatus(await ch.status.readValue());
+    });
+    // Während des Speicherns kann schon wieder etwas geändert worden sein
+    setzeGeaendert(planAlsBytes().some((v, i) => v !== soll[i]));
+    melde("Zeiten im Gerät gespeichert.");
+  } catch (e) {
+    if (geraet && geraet.gatt.connected) {
+      setzeGeaendert(true);
+      melde("Speichern fehlgeschlagen. Bitte nochmals versuchen.", true);
+    }
+    console.error(e);
+  }
+}
+
+async function stelle(offen) {
+  if (offen && !confirm("Klinke jetzt öffnen? Das Netz sinkt dann ab.")) return;
+  $("auf").disabled = $("zu").disabled = true;
+  try {
+    await nacheinander(async () => {
+      await ch.klinke.writeValueWithResponse(new Uint8Array([offen ? 1 : 0]));
+      await new Promise(r => setTimeout(r, 900));   // Servo braucht 0,6 s
+      leseStatus(await ch.status.readValue());
+    });
+    melde(offen ? "Klinke geöffnet." : "Klinke geschlossen.");
+  } catch (e) {
+    if (geraet && geraet.gatt.connected) melde("Das hat nicht geklappt. Bitte nochmals versuchen.", true);
+    console.error(e);
+  }
+  $("auf").disabled = $("zu").disabled = false;
+}
+
+// ---------- Knöpfe ----------
+$("verbinden").onclick = verbinde;
+$("trennen").onclick = () => {
+  if (geaendert && !confirm("Änderungen sind nicht gespeichert. Trotzdem trennen?")) return;
+  geraet.gatt.disconnect();
+};
+$("neu").onclick = () => {
+  const belegt = new Set(zeiten.map(z => z.h * 60 + z.m));
+  let t = 22 * 60;
+  while (belegt.has(t)) t = (t + 60) % 1440;
+  zeiten.push({ an: true, h: Math.floor(t / 60), m: t % 60 });
+  setzeGeaendert(true);
+  zeigeListe();
+};
+$("speichern").onclick = speichere;
+$("auf").onclick = () => stelle(true);
+$("zu").onclick = () => stelle(false);
+setInterval(() => { if (status) { zeigeStatus(); zeigeTag(); } }, 15000);
+
+if (!navigator.bluetooth) {
+  $("startText").textContent = window.isSecureContext
+    ? "Dieser Browser unterstützt kein Bluetooth. Öffne die Seite in Chrome auf Android."
+    : "Bluetooth geht nur über eine https-Adresse. Öffne die Seite über ihre Internetadresse.";
+  $("verbinden").disabled = true;
+}
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(console.error);
+}
+</script>
+</body>
+</html>
